@@ -5,13 +5,20 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class SignupRequest(BaseModel):
     tenant_name: str = Field(min_length=1, max_length=255)
     email: EmailStr
     password: str = Field(min_length=8)
+
+    @field_validator("password")
+    @classmethod
+    def password_fits_bcrypt(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("密码不得超过 72 个 UTF-8 字节")
+        return value
 
 
 class LoginRequest(BaseModel):

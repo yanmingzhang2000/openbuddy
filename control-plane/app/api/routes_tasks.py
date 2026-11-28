@@ -67,6 +67,8 @@ async def create_task(
         **guardrails,
     )
     db.add(task)
+    # 先落任务行，审计日志的外键才能引用到这个新任务。
+    await db.flush()
     db.add(
         AuditLog(
             id=uuid.uuid4(),

@@ -13,14 +13,13 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
+import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from passlib.context import CryptContext
 
 from app.core.config import get_settings
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -31,12 +30,21 @@ class TenantContext:
     role: str  # "owner" | "member" | "viewer"
 
 
+BCRYPT_MAX_PASSWORD_BYTES = 72
+
+
 def hash_password(raw: str) -> str:
-    return pwd_context.hash(raw)
+    password = raw.encode("utf-8")
+    if len(password) > BCRYPT_MAX_PASSWORD_BYTES:
+        raise ValueError("password exceeds bcrypt's 72-byte limit")
+    return bcrypt.hashpw(password, bcrypt.gensalt()).decode("ascii")
 
 
 def verify_password(raw: str, hashed: str) -> bool:
-    return pwd_context.verify(raw, hashed)
+    try:
+        return bcrypt.checkpw(raw.encode("utf-8"), hashed.encode("ascii"))
+    except (TypeError, ValueError):
+        return False
 
 
 def create_access_token(tenant_id: str, user_id: str, role: str) -> str:

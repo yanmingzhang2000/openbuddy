@@ -51,6 +51,36 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     audit_log_retention_days: int = 90
 
+    # --- Intent Gate ---
+    intent_max_questions: int = 3
+    intent_max_rounds: int = 2
+    intent_confidence_threshold: float = 0.75
+    intent_review_max_tokens: int = 4000
+    intent_lease_ttl_seconds: int = 120
+    intent_heartbeat_seconds: int = 30
+    execution_lease_ttl_seconds: int = 90
+    execution_heartbeat_seconds: int = 30
+    execution_recovery_retry_seconds: int = 30
+    outbox_poll_interval_seconds: int = 2
+    outbox_max_attempts: int = 10
+    intent_context_max_files: int = 20
+    intent_context_max_bytes: int = 65536
+    intent_context_file_max_bytes: int = 16384
+
+    # --- Outbox Dispatcher ---
+    dispatcher_database_url: str = (
+        "postgresql+asyncpg://outbox_dispatcher:change-me-in-production-dispatcher@localhost:5432/agentforge"
+    )
+
+    # --- ARQ 设置 ---
+    redis_settings: dict = {
+        "host": "localhost",
+        "port": 6379,
+        "database": 0,
+        "password": None,
+        "ssl": False,
+    }
+
 
 @lru_cache
 def get_settings() -> Settings:

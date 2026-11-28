@@ -1,0 +1,56 @@
+# FrameMind Lite - 轻量级单服务部署
+name: framemind-lite
+
+services:
+  framemind:
+    build:
+      context: ./control-plane
+      dockerfile: Dockerfile.lite
+    restart: unless-stopped
+    environment:
+      # 核心配置
+      FRAMEMIND_LLM_MODEL: ${FRAMEMIND_LLM_MODEL:-ollama/qwen2.5-coder:7b}
+      FRAMEMIND_LLM_BASE_URL: ${FRAMEMIND_LLM_BASE_URL:-http://host.docker.internal:11434}
+      
+      # 数据库配置 (SQLite默认)
+      FRAMEMIND_DATABASE_BACKEND: ${FRAMEMIND_DATABASE_BACKEND:-sqlite}
+      FRAMEMIND_SQLITE_PATH: /data/framemind.db
+      
+      # 队列配置 (内存队列默认)
+      FRAMEMIND_QUEUE_BACKEND: ${FRAMEMIND_QUEUE_BACKEND:-memory}
+      
+      # 沙箱配置 (进程内执行默认)
+      FRAMEMIND_SANDBOX_MODE: ${FRAMEMIND_SANDBOX_MODE:-process}
+      
+      # 安全配置
+      FRAMEMIND_SECRET_KEY: ${FRAMEMIND_SECRET_KEY:-change-this-in-production}
+      FRAMEMIND_JWT_EXPIRE_HOURS: ${FRAMEMIND_JWT_EXPIRE_HOURS:-24}
+      
+      # 服务器配置
+      FRAMEMIND_HOST: 0.0.0.0
+      FRAMEMIND_PORT: 8000
+      FRAMEMIND_LOG_LEVEL: ${FRAMEMIND_LOG_LEVEL:-INFO}
+      
+      # 资源限制
+      FRAMEMIND_MAX_CONCURRENT_TASKS: ${FRAMEMIND_MAX_CONCURRENT_TASKS:-5}
+      
+      # 前端配置
+      FRAMEMIND_SERVE_FRONTEND: ${FRAMEMIND_SERVE_FRONTEND:-true}
+      FRAMEMIND_FRONTEND_STATIC_PATH: /app/static
+      
+    ports:
+      - "8000:8000"
+    volumes:
+      - framemind_data:/data
+      - ./static:/app/static:ro  # 挂载前端静态文件
+      # 如果需要Docker沙箱模式，取消下面的注释：
+      # - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  framemind_data:

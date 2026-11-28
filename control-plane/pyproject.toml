@@ -36,7 +36,7 @@ dependencies = [
     "redis>=5.1.1",
     # --- 认证(MIT/BSD) ---
     "pyjwt>=2.9.0",
-    "passlib[bcrypt]>=1.7.4",
+    "bcrypt>=5.0.0",
     "cryptography>=43.0.0",
     # --- Docker 沙箱编排(Apache-2.0) ---
     "docker>=7.1.0",

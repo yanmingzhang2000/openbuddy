@@ -65,7 +65,7 @@ class Task(Base):
     instruction: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(
         String(32), default="queued"
-    )  # queued|running|awaiting_approval|completed|failed|timeout|budget_exceeded|cancelled
+    )  # clarifying|awaiting_clarification|awaiting_confirmation|awaiting_manual_contract|awaiting_intent_approval|queued|running|recovering|awaiting_approval|completed|failed|timeout|budget_exceeded|max_steps_exceeded|cancelled
     repo_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
 
     # 护栏配置(未显式传入则取租户/系统默认值)
@@ -78,6 +78,26 @@ class Task(Base):
     steps_used: Mapped[int] = mapped_column(Integer, default=0)
     tokens_used: Mapped[int] = mapped_column(Integer, default=0)
     cost_used_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+    # Intent Gate 新增字段
+    intent_version: Mapped[int] = mapped_column(Integer, default=0)
+    clarification_round: Mapped[int] = mapped_column(Integer, default=0)
+    confirmed_intent_review_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    intent_started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    intent_confirmed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    intent_attempt_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    intent_lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    intent_lease_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    intent_heartbeat_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # 执行租约字段
+    execution_attempt_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    execution_lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    execution_lease_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    heartbeat_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recovery_started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     sandbox_container_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(
@@ -166,3 +186,112 @@ class CredentialRef(Base):
         DateTime(timezone=True), default=lambda: dt.datetime.now(dt.UTC)
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+class IntentReview(Base):
+    """Intent Review 表。"""
+    __tablename__ = "intent_reviews"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"))
+    task_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tasks.id"))
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    clarification_round: Mapped[int] = mapped_column(Integer, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)  # agent|user_edit|fallback
+    contract: Mapped[dict] = mapped_column(JSON, nullable=False)
+    questions: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    decision: Mapped[str] = mapped_column(String(32), nullable=False)  # ready|ask|confirm_with_assumptions|manual_review|manual_contract
+    risk_level: Mapped[str] = mapped_column(String(16), nullable=False)  # low|medium|high
+    risk_reasons: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    model_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tokens_used: Mapped[int] = mapped_column(Integer, default=0)
+    cost_used_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: dt.datetime.now(dt.UTC)
+    )
+    confirmed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
+
+class IntentAnswer(Base):
+    """Intent Answer 表。"""
+    __tablename__ = "intent_answers"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"))
+    task_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tasks.id"))
+    review_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("intent_reviews.id"))
+    question_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    option_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    free_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    answered_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    answered_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: dt.datetime.now(dt.UTC)
+    )
+
+
+class IntentEdit(Base):
+    """Intent Edit 表。"""
+    __tablename__ = "intent_edits"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"))
+    task_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tasks.id"))
+    base_review_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("intent_reviews.id"), nullable=False
+    )
+    base_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    edited_contract: Mapped[dict] = mapped_column(JSON, nullable=False)
+    edited_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    edited_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: dt.datetime.now(dt.UTC)
+    )
+
+
+class IntentApproval(Base):
+    """Intent Approval 表。"""
+    __tablename__ = "intent_approvals"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"))
+    task_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tasks.id"))
+    review_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("intent_reviews.id"), nullable=False
+    )
+    review_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    approved_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    self_approval: Mapped[bool] = mapped_column(Boolean, default=False)
+    approved_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: dt.datetime.now(dt.UTC)
+    )
+
+
+class TaskOutcomeFeedback(Base):
+    """Task Outcome Feedback 表。"""
+    __tablename__ = "task_outcome_feedback"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"))
+    task_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tasks.id"))
+    submitted_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    outcome: Mapped[str] = mapped_column(String(32), nullable=False)  # accepted|rework_required
+    criterion_evidence: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    linked_followup_task_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tasks.id"), nullable=True
+    )
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: dt.datetime.now(dt.UTC)
+    )
+# 导入 OutboxJob 模型
+from app.queue.outbox import OutboxJob
